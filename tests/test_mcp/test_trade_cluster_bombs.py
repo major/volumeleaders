@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import partial
 from importlib import import_module
 from typing import Any
 from unittest.mock import Mock
@@ -14,10 +15,10 @@ from fastmcp import Client
 _exceptions = import_module("volumeleaders._exceptions")
 _mcp_module = import_module("volumeleaders.mcp")
 _mcp_utils = import_module("volumeleaders.mcp.utils")
-_tools = import_module("volumeleaders.mcp.tools.trade_cluster_bombs")
+_tools = import_module("volumeleaders.mcp.tools.trade_clusters")
 
 APIError = _exceptions.APIError
-trade_cluster_bombs_tool = _tools.trade_cluster_bombs
+trade_cluster_bombs_tool = partial(_tools.trade_clusters, kind="bombs")
 
 _RESULT_COUNT = 1
 _TOTAL_AVAILABLE = 1
@@ -52,6 +53,12 @@ def test_trade_cluster_bombs_success(
         ctx=mcp_context,
     )
 
+    client.post_datatables.assert_called_once()
+    assert client.post_datatables.call_args.args[0] == (
+        "/TradeClusterBombs/GetTradeClusterBombs"
+    )
+    assert _form_body(client)["length"] == ["50"]
+    client.post_json.assert_called_once_with("/Trades/GetAllSnapshots", {})
     assert set(result) == {"data", "metadata"}
     assert set(result["data"]) == {"bombs"}
     assert set(result["metadata"]) == {"bomb_count", "total_available"}
@@ -110,16 +117,20 @@ def test_trade_cluster_bombs_ticker_filter_passed(
 
 
 @pytest.mark.parametrize(
-    ("start_date_arg", "end_date_arg", "expected_start", "expected_end"),
+    ("date_arg", "start_date_arg", "end_date_arg", "expected_start", "expected_end"),
     [
-        ("", "", _WEEK_AGO, _TODAY),
-        ("2026-03-01", "2026-03-15", "2026-03-01", "2026-03-15"),
+        ("", "", "", _WEEK_AGO, _TODAY),
+        ("", "2026-03-01", "2026-03-15", "2026-03-01", "2026-03-15"),
+        ("", "2026-03-01", "", "2026-03-01", _TODAY),
+        ("", "", "2026-03-30", _WEEK_AGO, "2026-03-30"),
+        ("2026-03-15", "", "", "2026-03-15", "2026-03-15"),
     ],
 )
 def test_trade_cluster_bombs_date_range(
     monkeypatch: pytest.MonkeyPatch,
     mcp_context: object,
     sample_trade_cluster_bomb_response: dict[str, Any],
+    date_arg: str,
     start_date_arg: str,
     end_date_arg: str,
     expected_start: str,
@@ -132,6 +143,7 @@ def test_trade_cluster_bombs_date_range(
     monkeypatch.setattr(_tools, "today_date_string", lambda: _TODAY)
 
     trade_cluster_bombs_tool(  # type: ignore[arg-type]
+        date=date_arg,
         start_date=start_date_arg,
         end_date=end_date_arg,
         ctx=mcp_context,
@@ -239,8 +251,8 @@ async def test_fastmcp_client_transport(
 
     async with Client(_mcp_module.mcp) as client:
         result = await client.call_tool(
-            "trade_cluster_bombs",
-            {"start_date": "2026-04-02", "end_date": "2026-04-02"},
+            "trade_clusters",
+            {"kind": "bombs", "date": "2026-04-02"},
         )
 
     assert result.data is not None

@@ -1,14 +1,15 @@
-"""MCP tool for trade cluster data."""
+"""MCP tool for institutional trade clusters and cluster bombs."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastmcp.dependencies import CurrentContext
+from fastmcp.exceptions import ToolError
 from pydantic import Field
 
 from volumeleaders._exceptions import APIError
-from volumeleaders.endpoints.trades import get_trade_clusters
+from volumeleaders.endpoints.trades import get_trade_cluster_bombs, get_trade_clusters
 from volumeleaders.mcp import mcp
 from volumeleaders.mcp.utils import (
     capture_non_auth_error,
@@ -16,8 +17,10 @@ from volumeleaders.mcp.utils import (
     fetch_snapshot_prices,
     format_date,
     format_dollars,
+    one_week_ago_date_string,
     resolve_client,
     today_date_string,
+    validate_date_choice,
 )
 
 _DECIMAL_PLACES = 2
@@ -26,15 +29,12 @@ _DEFAULT_CONTEXT = CurrentContext()
 if TYPE_CHECKING:
     from fastmcp import Context
 
-    from volumeleaders.models import TradeCluster
+    from volumeleaders._client import VolumeLeadersClient
+    from volumeleaders.models import TradeCluster, TradeClusterBomb
 
 
-def _format_time_range(cluster: TradeCluster) -> str:
-    """Format min/max time strings into a compact range.
-
-    Returns "HH:MM - HH:MM" using the 24-hour time strings
-    from the cluster's time window.
-    """
+def _format_time_range(cluster: TradeCluster | TradeClusterBomb) -> str:
+    """Format the cluster's 24-hour time window as HH:MM - HH:MM."""
     start = cluster.min_full_time_string24[:5]
     end = cluster.max_full_time_string24[:5]
     return f"{start} - {end}"
@@ -85,58 +85,38 @@ def _curate_cluster(
     }
 
 
-@mcp.tool
-def trade_clusters(
-    tickers: Annotated[
-        str,
-        Field(
-            description=(
-                "Comma-separated ticker symbols to filter "
-                "(e.g. 'AAPL' or 'AAPL,MSFT'). "
-                "Empty string returns all tickers."
-            ),
-        ),
-    ] = "",
-    date: Annotated[
-        str,
-        Field(
-            description=(
-                "Date to query in YYYY-MM-DD format. "
-                "Used as both start and end date. Defaults to today."
-            ),
-        ),
-    ] = "",
-    max_results: Annotated[
-        int,
-        Field(
-            ge=1,
-            le=500,
-            description="Maximum number of results to return.",
-        ),
-    ] = 50,
-    ctx: Context = _DEFAULT_CONTEXT,
+def _curate_bomb(
+    bomb: TradeClusterBomb,
+    snapshots: dict[str, float],
 ) -> dict[str, Any]:
-    """Find institutional trade clusters for a given day.
+    """Curate a ranked bomb with its trading date and current snapshot price."""
+    return {
+        "ticker": bomb.ticker,
+        "date": format_date(bomb.date),
+        "time_range": _format_time_range(bomb),
+        "trade_count": bomb.trade_count,
+        "sector": bomb.sector,
+        "industry": bomb.industry,
+        "current_price": snapshots.get(bomb.ticker),
+        "dollars": format_dollars(bomb.dollars),
+        "volume": bomb.volume,
+        "rank": bomb.trade_cluster_bomb_rank,
+        "dollars_multiplier": round(bomb.dollars_multiplier, _DECIMAL_PLACES),
+        "cumulative_distribution": bomb.cumulative_distribution,
+        "last_comparable_date": format_date(
+            bomb.last_comparable_trade_cluster_bomb_date,
+        ),
+    }
 
-    A **trade cluster** is a group of institutional block trades in the
-    same security that occur within a time window on a single day.
-    Clusters indicate concentrated institutional activity, where
-    multiple large block trades converge on the same stock in a short
-    period, suggesting coordinated or conviction-driven positioning.
 
-    Key fields per cluster:
-    - rank: significance of the cluster (1 = largest by dollars,
-      9999 = unranked)
-    - dollars_multiplier: how unusual this cluster's size is relative
-      to typical institutional activity (higher = more unusual)
-    - cumulative_distribution: percentile of institutional dollar
-      volume (values near 1.0 = among the largest clusters)
-    - last_comparable_date: when a similar-sized cluster last occurred
-    """
-    query_date = date or today_date_string()
+def _fetch_standard_clusters(
+    client: VolumeLeadersClient,
+    tickers: str,
+    query_date: str,
+    max_results: int,
+) -> dict[str, Any]:
+    """Fetch, enrich, and curate a single day's standard clusters."""
     warnings: list[str] = []
-    client = resolve_client(ctx)
-
     clusters_data: list[dict[str, Any]] | None = None
     total_count: int | None = None
     try:
@@ -162,3 +142,97 @@ def trade_clusters(
         "total_available": total_count,
     }
     return result
+
+
+def _fetch_cluster_bombs(
+    client: VolumeLeadersClient,
+    tickers: str,
+    start_date: str,
+    end_date: str,
+    max_results: int,
+) -> dict[str, Any]:
+    """Fetch, enrich, and curate exceptionally large cluster events."""
+    warnings: list[str] = []
+    bombs_data: list[dict[str, Any]] | None = None
+    total_count: int | None = None
+    try:
+        raw_bombs = get_trade_cluster_bombs(
+            client,
+            tickers=tickers,
+            start_date=start_date,
+            end_date=end_date,
+            length=max_results,
+        )
+        snapshots = fetch_snapshot_prices(client, warnings=warnings)
+        bombs_data = [_curate_bomb(b, snapshots) for b in raw_bombs]
+        total_count = raw_bombs[0].total_rows if raw_bombs else 0
+    except (APIError, LookupError, RuntimeError, TypeError, ValueError) as error:
+        capture_non_auth_error(warnings, "Failed to fetch trade cluster bombs", error)
+
+    result: dict[str, Any] = {
+        "data": {"bombs": bombs_data},
+        "metadata": {
+            "bomb_count": count_rows(bombs_data),
+            "total_available": total_count,
+        },
+    }
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
+@mcp.tool
+def trade_clusters(  # noqa: PLR0913
+    tickers: Annotated[
+        str,
+        Field(description="Comma-separated symbols; empty scans all."),
+    ] = "",
+    date: Annotated[
+        str,
+        Field(description="Single trading day (YYYY-MM-DD); no range."),
+    ] = "",
+    max_results: Annotated[
+        int,
+        Field(ge=1, le=500, description="Maximum rows to return."),
+    ] = 50,
+    ctx: Context = _DEFAULT_CONTEXT,
+    *,
+    kind: Annotated[
+        Literal["standard", "bombs"],
+        Field(description="Regular clusters or exceptionally large cluster bombs."),
+    ] = "standard",
+    start_date: Annotated[
+        str,
+        Field(description="Bombs only: YYYY-MM-DD; defaults to a week ago."),
+    ] = "",
+    end_date: Annotated[
+        str,
+        Field(description="Bombs only: YYYY-MM-DD; defaults to today."),
+    ] = "",
+) -> dict[str, Any]:
+    """Find institutional trade clusters or cluster bombs.
+
+    Standard clusters group block trades in the same ticker and time window
+    on one day (default: today). Bombs are exceptionally large clusters
+    (default: past week through today). Rank 1 is largest; 9999 is unranked
+    for standard clusters. The dollars multiplier indicates unusual size.
+    """
+    if kind == "standard":
+        if start_date or end_date:
+            msg = "Range parameters are only for bombs; use date for standard clusters."
+            raise ToolError(msg)
+        return _fetch_standard_clusters(
+            resolve_client(ctx),
+            tickers,
+            date or today_date_string(),
+            max_results,
+        )
+
+    validate_date_choice(date, start_date, end_date)
+    return _fetch_cluster_bombs(
+        resolve_client(ctx),
+        tickers,
+        date or start_date or one_week_ago_date_string(),
+        date or end_date or today_date_string(),
+        max_results,
+    )

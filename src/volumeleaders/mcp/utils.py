@@ -5,6 +5,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
+from fastmcp.exceptions import ToolError
+
 from volumeleaders._client import VolumeLeadersClient
 from volumeleaders._exceptions import (
     APIError,
@@ -62,6 +64,13 @@ def capture_non_auth_error(warnings: list[str], message: str, error: Exception) 
 def today_date_string() -> str:
     """Return the current UTC date in YYYY-MM-DD format."""
     return datetime.now(tz=UTC).strftime("%Y-%m-%d")
+
+
+def validate_date_choice(date: str, start_date: str, end_date: str) -> None:
+    """Reject requests that specify both a single date and a date range."""
+    if date and (start_date or end_date):
+        msg = "Use date or a date range (start_date/end_date), not both."
+        raise ToolError(msg)
 
 
 def one_week_ago_date_string() -> str:

@@ -47,6 +47,10 @@ def test_trade_clusters_success(
 
     result = trade_clusters_tool(date="2026-04-01", ctx=mcp_context)  # type: ignore[arg-type]
 
+    client.post_datatables.assert_called_once()
+    assert client.post_datatables.call_args.args[0] == "/TradeClusters/GetTradeClusters"
+    assert _form_body(client)["length"] == ["50"]
+    client.post_json.assert_called_once_with("/Trades/GetAllSnapshots", {})
     assert set(result) == {"data", "metadata"}
     assert set(result["data"]) == {"clusters"}
     assert set(result["metadata"]) == {"cluster_count", "total_available"}
