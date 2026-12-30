@@ -27,11 +27,9 @@ src/volumeleaders/
             dark_pool_profile.py
             institutional_outliers.py
             sector_factors.py
-            sector_flows.py
+            sector_flows_and_support.py
             sector_rotation_rrg.py
-            sector_support_scores.py
             sector_themes.py
-            trade_cluster_bombs.py
             trade_clusters.py
             trade_level_touches.py
             trade_levels.py

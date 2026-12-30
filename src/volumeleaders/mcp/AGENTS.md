@@ -15,11 +15,9 @@ mcp/
         dark_pool_profile.py
         institutional_outliers.py
         sector_factors.py
-        sector_flows.py
+        sector_flows_and_support.py
         sector_rotation_rrg.py
-        sector_support_scores.py
         sector_themes.py
-        trade_cluster_bombs.py
         trade_clusters.py
         trade_level_touches.py
         trade_levels.py
@@ -36,12 +34,10 @@ mcp/
 | `tools/dark_pool_profile.py` | Dark pool volume profile scanner | `dark_pool_profile()` |
 | `tools/institutional_outliers.py` | Statistical outlier trade volume scanner | `institutional_outliers()` |
 | `tools/sector_factors.py` | Multi-factor sector momentum and risk scorecard | `sector_factors()` |
-| `tools/sector_flows.py` | Sector dollar volume flow tracker | `sector_flows()` |
+| `tools/sector_flows_and_support.py` | Sector dollar flows and supply/demand support scores | `sector_flows_and_support()` |
 | `tools/sector_rotation_rrg.py` | JdK Relative Rotation Graph (RRG) modeler | `sector_rotation_rrg()` |
-| `tools/sector_support_scores.py` | Automated supply and demand support score analyzer | `sector_support_scores()` |
 | `tools/sector_themes.py` | Hierarchical sector, theme, and ticker flow tree | `sector_themes()` |
-| `tools/trade_cluster_bombs.py` | Trade cluster bomb scanner | `trade_cluster_bombs()` and private `_curate_bomb()` |
-| `tools/trade_clusters.py` | Trade cluster scanner | `trade_clusters()` and private `_curate_cluster()` |
+| `tools/trade_clusters.py` | Trade cluster and cluster bomb scanner | `trade_clusters()`, private `_curate_cluster()` and `_curate_bomb()` |
 | `tools/trade_level_touches.py` | Trade level touch scanner | `trade_level_touches()` and private curation/filter helpers |
 | `tools/trade_levels.py` | Trade level lookup for a ticker | `trade_levels()` and private `_curate_level()` |
 | `tools/trades.py` | Institutional block trade scanner | `trades()` and private `_curate_trade()`, `_resolve_dates()`, `_resolve_include_flags()`, `_format_time()`, `_collect_trade_types()` |
@@ -65,13 +61,11 @@ Tools return a dict envelope with stable keys:
 
 ## TOOLS
 
-- `sector_flows`: Scanner for daily institutional dollar volume flows and market share allocation across market sectors over time. start_date defaults to one week ago, end_date defaults to today. Returns compact sector records (date, sector, dollars formatted, market_share_pct). Supports start_date, end_date, sectors, and include_query parameters.
+- `sector_flows_and_support`: Requires `view="flows"` for daily institutional dollar volume and market share, or `view="support_scores"` for supply/demand distributions and support bias. Flows default to one week ago through today; support defaults to the latest available date in that window. An explicit date or range disables latest-date filtering. Supports `date`, `start_date`, `end_date`, `sectors`, and `include_query`. Market share uses all sectors as the denominator before applying the sector filter.
 
 - `institutional_outliers`: Scanner for statistical block trade volume anomalies where dollar volume exceeds historical standard deviations (Z-score sigmas). date defaults to today, lookback_days defaults to 7, min_sigmas defaults to 2.0. Returns compact anomaly records (ticker, date, sector, industry, sigmas, dollars formatted, price, trades, trade_rank). Supports date, lookback_days, min_sigmas, tickers, sectors, max_results, and include_query parameters.
 
 - `sector_themes`: Hierarchical institutional capital allocation inspector (Sector -> Subsector Theme -> Top Tickers). date defaults to today, top_themes defaults to 3, top_tickers defaults to 3. Returns a compact tree structure with dollar volumes, trade counts, and percentage shares. Supports date, sector, theme, top_themes, top_tickers, and include_query parameters.
-
-- `sector_support_scores`: Automated supply and demand analyzer scoring the percentage of institutional trade levels below latest close across tickers in each sector. Higher scores indicate stronger support. Defaults to latest available date. Returns compact distribution records (sector, date, ticker_count, support_median_pct, support_avg_pct, support_q1_pct, support_q3_pct, support_range, bias). Supports date, start_date, end_date, sectors, and include_query parameters.
 
 - `sector_factors`: Multi-factor scorecard comparing sectors across momentum, relative strength, Sharpe ratio, beta, realized volatility, daily return, and percent advancers. Defaults to latest date and blended timeframe. Returns compact factor rows. Supports date, timeframe (blended, 10d, 20d, 40d), metric (all, momentum, relative_strength, sharpe, beta, realized_vol, daily_returns, advancers), sectors, and include_query parameters.
 
@@ -79,9 +73,7 @@ Tools return a dict envelope with stable keys:
 
 - `dark_pool_profile`: Dark pool price-volume distribution histogram and Point-of-Control (POC) analyzer for specified tickers. Identifies key accumulation nodes and positioning relative to latest close. tickers is required. start_date defaults to one week ago, end_date defaults to today, top_nodes_only defaults to True. Returns compact profile records (ticker, last_close, total_dp_dollars, price_range, poc_price_range, poc_dp_dollars, poc_relation, top_accumulation_nodes). Supports tickers (required), start_date, end_date, top_nodes_only, bins, and include_query parameters.
 
-- `trade_clusters`: Scanner for institutional trade clusters on a given day. A trade cluster is a group of institutional block trades in the same security occurring within a time window. date defaults to today (used as both start and end date). Returns compact cluster rows (ticker, time_range, trade_count, price, dollars formatted, volume, rank, dollars_multiplier, cumulative_distribution, last_comparable_date). Supports tickers, date, and max_results parameters.
-
-- `trade_cluster_bombs`: Scanner for trade cluster bomb events over a date range. A cluster bomb is an exceptionally large trade cluster representing extraordinary institutional conviction. start_date defaults to one week ago, end_date defaults to today (bombs are rare, wider window captures recent events). Returns compact bomb rows (ticker, time_range, trade_count, sector, industry, dollars formatted, volume, rank, dollars_multiplier, cumulative_distribution, last_comparable_date). Supports tickers, start_date, end_date, and max_results parameters.
+- `trade_clusters`: `kind="standard"` (default) returns `data.clusters` for one day (defaults to today). `kind="bombs"` returns `data.bombs` for exceptionally large events (defaults to one week ago through today). Both support `tickers`, `date`, and `max_results`; only bombs accept `start_date` and `end_date`. Both enrich rows using one snapshot lookup.
 
 - `trade_level_touches`: Token-optimized scanner for trade level touch events via the TradeLevels DataTables endpoint. A trade level is a price where institutional block trades have accumulated; a touch is when price revisits that level intraday. Context-aware filter defaults: ticker queries get permissive filters (RelativeSize=0, TradeLevelRank=10, MinDollars=$500K), broad scans use tighter filters (RelativeSize=5, TradeLevelRank=5, MinDollars=$500M). Returns compact touch rows (ticker, time, price, dollars as formatted string like "$11.4B", volume, trades, rank, relative_size, level_origin_date, level_last_confirmed). No ticker metadata, no summary. Warnings omitted when empty. Supports date, tickers, relative_size, trade_level_rank, min_dollars, and max_results parameters.
 
@@ -93,6 +85,7 @@ Tools return a dict envelope with stable keys:
 
 - Register tools with `@mcp.tool` from `volumeleaders.mcp`.
 - Each tool lives in its own file under `tools/`.
+- Related modes use a flat `Literal` selector and private handlers. Reject conflicting single dates and date ranges before resolving the client.
 - Shared helpers go in `utils.py`, tool-specific helpers stay private in the tool file.
 - Keep tool return values as plain dict/list primitives (not full Pydantic model dumps).
 - Curate high-signal fields from large endpoint models.
