@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from functools import partial
 from importlib import import_module
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import pytest
 
 _exceptions = import_module("volumeleaders._exceptions")
-_tools = import_module("volumeleaders.mcp.tools.sector_flows")
+_tools = import_module("volumeleaders.mcp.tools.sector_flows_and_support")
 _models = import_module("volumeleaders.models")
 
 APIError = _exceptions.APIError
-sector_flows_tool = _tools.sector_flows
+sector_flows_tool = partial(_tools.sector_flows_and_support, "flows")
 SectorBreakdown = _models.SectorBreakdown
 
 
@@ -41,20 +45,33 @@ def test_sector_flows_success(
 
 
 def test_sector_flows_filter_sector(
+    monkeypatch: pytest.MonkeyPatch,
     mcp_context: object,
     sample_sector_breakdown_response: list[dict[str, Any]],
 ) -> None:
-    """Validate sector_flows filters correctly by sector name."""
+    """Preserve the full market denominator and the default week after filtering."""
     client = mcp_context.lifespan_context.client  # type: ignore[attr-defined]
     client.post_json.return_value = sample_sector_breakdown_response
+    monkeypatch.setattr(_tools, "one_week_ago_date_string", lambda: "2026-08-12")
+    monkeypatch.setattr(_tools, "today_date_string", lambda: "2026-08-19")
 
-    result = sector_flows_tool(
-        sectors="Technology,Bonds",
+    filtered = sector_flows_tool(
+        sectors=" technology, BONDS ",
+        include_query=True,
         ctx=mcp_context,  # type: ignore[arg-type]
     )
+    all_flows = sector_flows_tool(ctx=mcp_context)  # type: ignore[arg-type]
 
-    sectors_returned = {r["sector"] for r in result["data"]}
-    assert sectors_returned.issubset({"Technology", "Bonds"})
+    target_sectors = {"Technology", "Bonds"}
+    assert {row["sector"] for row in filtered["data"]} == target_sectors
+    assert filtered["data"] == [
+        row for row in all_flows["data"] if row["sector"] in target_sectors
+    ]
+    assert filtered["query"] == {
+        "start_date": "2026-08-12",
+        "end_date": "2026-08-19",
+        "sectors": " technology, BONDS ",
+    }
 
 
 def test_sector_flows_api_error_warning(
