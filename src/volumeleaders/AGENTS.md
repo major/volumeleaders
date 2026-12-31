@@ -14,7 +14,7 @@ Core package with 6 private modules and 3 subpackages. Public API exposed only t
 | `_exceptions.py` | Exception hierarchy | `VolumeLeadersError` -> `CookieExtractionError`, `AuthenticationError`, `APIError` |
 | `_parsing.py` | Response format handlers | `parse_aspnet_date()`, `parse_snapshot_string()`, `parse_datekey()`, `format_datekey()`, `format_date()` |
 | `_datatables.py` | Form body builder | `DataTablesRequest` dataclass with `encode()` -> URL-encoded string |
-| `mcp/` | MCP server package | `mcp` (FastMCP instance), `main()`, tool functions |
+| `mcp/` | MCP server package with 10 registered tools | `mcp` (FastMCP instance), `main()`, tool functions |
 
 ## AUTH FLOW
 

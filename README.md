@@ -81,20 +81,43 @@ All endpoint functions take a `VolumeLeadersClient` as the first argument and re
 
 ## MCP Server
 
-The library includes an [MCP](https://modelcontextprotocol.io/) server that exposes VolumeLeaders data as tools for AI coding assistants. 12 tools are available:
+The library includes an [MCP](https://modelcontextprotocol.io/) server that exposes VolumeLeaders data as 10 tools for AI coding assistants:
 
 - `trades`: Institutional block trade scanner with context-aware defaults.
-- `trade_clusters`: Institutional trade cluster scanner for a given day.
-- `trade_cluster_bombs`: Large trade cluster bomb events over date ranges.
+- `trade_clusters`: Daily institutional trade clusters or exceptionally large cluster bombs.
 - `trade_levels`: Institutional trade levels for a ticker symbol.
 - `trade_level_touches`: Intraday trade level touch scanner.
-- `sector_flows`: Daily institutional dollar flows and market share across sectors.
+- `sector_flows_and_support`: Daily institutional sector flows and market share, or sector supply and demand support scores.
 - `institutional_outliers`: Statistical block trade volume anomalies (Z-scores).
 - `sector_themes`: Hierarchical capital allocation (Sector -> Theme -> Tickers).
-- `sector_support_scores`: Automated supply and demand support score distributions.
 - `sector_factors`: Multi-factor sector scorecard (Momentum, Sharpe, Beta, Volatility).
 - `sector_rotation_rrg`: JdK Relative Rotation Graph (RRG) modeling against SPY.
 - `dark_pool_profile`: Dark pool price-volume profile and Point-of-Control (POC).
+
+### Cluster and sector queries
+
+| Ask for | MCP tool | Example JSON arguments |
+|---|---|---|
+| Today's institutional trade clusters in SPY | `trade_clusters` | `{"tickers":"SPY"}` |
+| Exceptionally large SPY cluster bombs this past week | `trade_clusters` | `{"kind":"bombs","tickers":"SPY"}` |
+| Which sectors had the most institutional dollar volume? | `sector_flows_and_support` | `{"view":"flows"}` |
+| Which sectors have the strongest institutional support? | `sector_flows_and_support` | `{"view":"support_scores"}` |
+
+- `trade_clusters` defaults to `kind="standard"` and today's trading date. `kind="bombs"` defaults to one week ago through today and accepts `start_date` and `end_date`.
+- `sector_flows_and_support` requires `view`. Without date arguments, `flows` returns daily results for one week ago through today, and `support_scores` returns the latest available day in that period.
+- Both tools accept a single `date` in `YYYY-MM-DD` format. Use it by itself or, where supported, use `start_date` and `end_date` for a range.
+
+### Upgrading MCP clients
+
+This is a breaking change for clients that call a retired MCP tool name. Keep your existing arguments and add the selector shown below. If an old support-score call supplied both `date` and range arguments, keep only `date` to retain its effective query.
+
+| Retired MCP tool | Replacement |
+|---|---|
+| `trade_cluster_bombs` | `trade_clusters` with `{"kind":"bombs"}` |
+| `sector_flows` | `sector_flows_and_support` with `{"view":"flows"}` |
+| `sector_support_scores` | `sector_flows_and_support` with `{"view":"support_scores"}` |
+
+Refresh tool discovery or reconnect the MCP client after upgrading. Existing standard `trade_clusters` calls and the Python endpoint API remain compatible.
 
 ### Quick start with uv
 

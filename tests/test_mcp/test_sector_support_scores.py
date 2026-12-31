@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+from functools import partial
 from importlib import import_module
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    import pytest
 
 _exceptions = import_module("volumeleaders._exceptions")
-_tools = import_module("volumeleaders.mcp.tools.sector_support_scores")
+_tools = import_module("volumeleaders.mcp.tools.sector_flows_and_support")
 _models = import_module("volumeleaders.models")
 
 APIError = _exceptions.APIError
-sector_support_scores_tool = _tools.sector_support_scores
+sector_support_scores_tool = partial(_tools.sector_flows_and_support, "support_scores")
 SupplyDemandArea = _models.SupplyDemandArea
 
 
@@ -32,7 +36,8 @@ def test_sector_support_scores_success(
     assert "data" in result
     assert "metadata" in result
     assert "query" in result
-    assert len(result["data"]) > 0
+    assert len(result["data"]) == len(sample_supply_demand_areas_response)
+    assert result["query"]["date"] == ""
     first = result["data"][0]
     assert "sector" in first
     assert "support_median_pct" in first
@@ -40,16 +45,23 @@ def test_sector_support_scores_success(
 
 
 def test_sector_support_scores_latest_date_default(
+    monkeypatch: pytest.MonkeyPatch,
     mcp_context: object,
     sample_supply_demand_areas_response: list[dict[str, Any]],
 ) -> None:
     """Validate sector_support_scores defaults to latest date snapshot."""
     client = mcp_context.lifespan_context.client  # type: ignore[attr-defined]
     client.post_json.return_value = sample_supply_demand_areas_response
+    monkeypatch.setattr(_tools, "one_week_ago_date_string", lambda: "2026-08-12")
+    monkeypatch.setattr(_tools, "today_date_string", lambda: "2026-08-19")
 
     result = sector_support_scores_tool(ctx=mcp_context)  # type: ignore[arg-type]
     dates = {r["date"] for r in result["data"]}
-    assert len(dates) == 1
+    assert dates == {"2026-08-19"}
+    client.post_json.assert_called_once_with(
+        "/SectorBreakdown/GetAutomatedSupplyAndDemandAreas",
+        {"StartDateKey": 20260812, "EndDateKey": 20260819},
+    )
 
 
 def test_sector_support_scores_filter_sectors(
@@ -61,12 +73,11 @@ def test_sector_support_scores_filter_sectors(
     client.post_json.return_value = sample_supply_demand_areas_response
 
     result = sector_support_scores_tool(
-        sectors="Communication Services",
+        sectors=" communication services ",
         ctx=mcp_context,  # type: ignore[arg-type]
     )
 
-    for item in result["data"]:
-        assert item["sector"] == "Communication Services"
+    assert {item["sector"] for item in result["data"]} == {"Communication Services"}
 
 
 def test_sector_support_scores_error_handling(
